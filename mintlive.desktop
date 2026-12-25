@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=MintLive
+Comment=Pilih video untuk wallpaper desktop X11
+Icon=preferences-desktop-wallpaper
+Exec=mintlive
+Categories=AudioVideo;Video;
+Terminal=false
+Actions=Pause;Stop;
+
+[Desktop Action Pause]
+Name=Jeda atau lanjutkan
+Exec=mintlive --pause
+
+[Desktop Action Stop]
+Name=Hentikan wallpaper
+Exec=mintlive --stop

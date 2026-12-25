@@ -1,0 +1,10 @@
+[package]
+name = "mintlive"
+version = "1.0.0"
+edition = "2021"
+
+[profile.release]
+strip = true
+lto = true
+opt-level = "s"
+panic = "abort"
