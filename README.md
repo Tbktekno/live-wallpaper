@@ -1,12 +1,12 @@
 # MintLive
 
-[Unduh installer MintLive 1.0.0](https://github.com/Tbktekno/live-wallpaper/raw/refs/heads/main/mintlive_1.0.0_amd64.deb)
+[Unduh installer MintLive 1.1.0](https://github.com/Tbktekno/live-wallpaper/raw/refs/heads/main/mintlive_1.1.0_amd64.deb)
 
 Paket amd64 untuk Linux Mint 22.x Cinnamon X11. Jalankan dari folder unduhan.
 
-    sudo apt install ./mintlive_1.0.0_amd64.deb
+    sudo apt install ./mintlive_1.1.0_amd64.deb
 
-Buka MintLive dari menu dan pilih video lokal. Buka kembali untuk mengganti video.
+Buka MintLive dari menu dan pilih video lokal. Buka kembali untuk menghentikan, menjeda, atau mengganti video.
 Pemutar berjalan selama sesi ini. Dari terminal, gunakan perintah berikut.
 
     mintlive "$HOME/Videos/wallpaper.mp4"
@@ -30,3 +30,21 @@ Akselerasi bergantung pada codec dan driver.
     ./target/release/mintlive
 
 Gunakan Rust 1.85 atau lebih baru pada Linux x86_64. Tanpa crate tambahan.
+
+## Pemulihan dan keamanan di versi 1.1.0
+
+Jika versi lama masih berjalan, tekan Ctrl+Alt+T dan jalankan `mintlive --stop`.
+Jika terminal tertutup video, gunakan Alt+F2 dan ketik perintah yang sama.
+Setelah itu pasang pembaruan dan jalankan MintLive lagi.
+
+Tekan **Ctrl+Alt+Shift+Q** untuk menghentikan versi 1.1.0 tanpa membuka terminal.
+Pintasan aktif selama wallpaper berjalan. MintLive menolak pemutaran jika
+pintasan tidak tersedia atau pengelola jendela gagal menempatkan jendela uji
+1×1 di posisi terbawah. MintLive memeriksa kembali posisi selama pemutaran.
+Perintah berhenti terhubung langsung ke MintLive sehingga tetap berfungsi
+jika mpv tidak merespons. Perintah jeda masih memerlukan mpv.
+
+Uji regresi X11 membutuhkan Xvfb, xauth, dbus, Xfwm4, xmessage, xprop,
+xwininfo, ffmpeg dan mpv. Jalankan setelah kompilasi di layar virtual.
+
+    timeout 20 xvfb-run -a dbus-run-session -- bash tests/x11.sh

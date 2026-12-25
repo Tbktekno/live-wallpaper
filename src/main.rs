@@ -7,65 +7,11 @@ use std::{
     thread::sleep,
     time::Duration,
 };
-type D = *mut std::ffi::c_void;
-type W = std::os::raw::c_ulong;
-#[link(name = "libX11.so.6", kind = "dylib", modifiers = "+verbatim")]
+mod desktop;
 extern "C" {
-    fn XOpenDisplay(s: *const i8) -> D;
-    fn XDefaultRootWindow(d: D) -> W;
-    fn XDefaultScreen(d: D) -> i32;
-    fn XDisplayWidth(d: D, s: i32) -> i32;
-    fn XDisplayHeight(d: D, s: i32) -> i32;
-    fn XCreateSimpleWindow(d: D, r: W, x: i32, y: i32, w: u32, h: u32, b: u32, bg: W, c: W) -> W;
-    fn XChangeWindowAttributes(d: D, w: W, mask: W, a: *const W) -> i32;
-    fn XMapWindow(d: D, w: W) -> i32;
-    fn XLowerWindow(d: D, w: W) -> i32;
-    fn XSync(d: D, b: i32) -> i32;
     fn flock(fd: i32, op: i32) -> i32;
 }
-#[link(name = "libXext.so.6", kind = "dylib", modifiers = "+verbatim")]
-extern "C" {
-    fn XShapeCombineRectangles(
-        d: D,
-        w: W,
-        kind: i32,
-        x: i32,
-        y: i32,
-        r: D,
-        n: i32,
-        op: i32,
-        order: i32,
-    );
-}
-fn desktop() -> Result<W, String> {
-    unsafe {
-        let d = XOpenDisplay(std::ptr::null());
-        if d.is_null() {
-            return Err("Tidak dapat membuka layar X11.".into());
-        }
-        let s = XDefaultScreen(d);
-        let w = XCreateSimpleWindow(
-            d,
-            XDefaultRootWindow(d),
-            0,
-            0,
-            XDisplayWidth(d, s) as _,
-            XDisplayHeight(d, s) as _,
-            0,
-            0,
-            0,
-        );
-        // XSetWindowAttributes.override_redirect at offset 11 machine words on LP64.
-        let mut attrs = [0 as W; 20];
-        attrs[11] = 1;
-        XChangeWindowAttributes(d, w, 1 << 9, attrs.as_ptr());
-        XShapeCombineRectangles(d, w, 2, 0, 0, std::ptr::null_mut(), 0, 0, 0);
-        XLowerWindow(d, w);
-        XMapWindow(d, w);
-        XSync(d, 0);
-        Ok(w)
-    }
-}
+use std::os::unix::net::UnixDatagram;
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arg = env::args_os().nth(1);
     if env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland") {
@@ -76,9 +22,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let socket = dir.join("mintlive.sock");
     let send =
         |cmd: &str| -> io::Result<()> { UnixStream::connect(&socket)?.write_all(cmd.as_bytes()) };
+    let control = dir.join("mintlive.stop");
+    let stop = || -> io::Result<()> {
+        let tx = UnixDatagram::unbound()?;
+        tx.set_nonblocking(true)?;
+        tx.send_to(b"stop", &control)?;
+        Ok(())
+    };
     match arg.as_deref().and_then(|a| a.to_str()) {
         Some("--stop") => {
-            let _ = send("quit\n");
+            if stop().is_err() {
+                let _ = send("quit\n");
+            }
             return Ok(());
         }
         Some("--pause") => {
@@ -90,6 +45,39 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let path = if let Some(a) = arg {
         PathBuf::from(a)
     } else {
+        let active = {
+            let probe = fs::File::create(dir.join("mintlive.lock"))?;
+            unsafe { flock(probe.as_raw_fd(), 6) != 0 }
+        };
+        if active {
+            let menu = Command::new("zenity")
+                .args([
+                    "--list",
+                    "--title=MintLive",
+                    "--text=Kontrol wallpaper • Ctrl+Alt+Shift+Q untuk berhenti",
+                    "--column=Tindakan",
+                    "Hentikan",
+                    "Jeda / Lanjutkan",
+                    "Ganti video",
+                    "--width=430",
+                    "--height=300",
+                ])
+                .output()?;
+            match String::from_utf8_lossy(&menu.stdout).trim() {
+                "Hentikan" => {
+                    if stop().is_err() {
+                        let _ = send("quit\n");
+                    }
+                    return Ok(());
+                }
+                "Jeda / Lanjutkan" => {
+                    send("cycle pause\n")?;
+                    return Ok(());
+                }
+                "Ganti video" => {}
+                _ => return Ok(()),
+            }
+        }
         let output = Command::new("zenity")
             .args([
                 "--file-selection",
@@ -113,14 +101,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if retries >= 40 {
             return Err("MintLive masih aktif.".into());
         }
-        let _ = send("quit\n");
+        if stop().is_err() {
+            let _ = send("quit\n");
+        }
         sleep(Duration::from_millis(75));
         retries += 1;
     }
-    let w = desktop()?;
-    let status = Command::new("mpv")
+    let _ = fs::remove_file(&control);
+    let _ = fs::remove_file(&socket);
+    let desktop = desktop::Desktop::open()?;
+    let w = desktop.id;
+    let rx = UnixDatagram::bind(&control)?;
+    struct Cleanup(PathBuf, PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.0);
+            let _ = fs::remove_file(&self.1);
+        }
+    }
+    let _cleanup = Cleanup(control, socket.clone());
+    rx.set_read_timeout(Some(Duration::from_millis(200)))?;
+    let mut child = Command::new("mpv")
         .args([
             "--no-config",
+            "--no-border",
+            "--no-input-cursor",
+            "--no-input-vo-keyboard",
             "--vo=gpu,x11",
             "--gpu-context=x11egl",
             "--no-audio",
@@ -141,8 +147,33 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .arg(format!("--input-ipc-server={}", socket.display()))
         .arg("--")
         .arg(path)
-        .status()?;
-    let _ = fs::remove_file(socket);
+        .spawn()?;
+    let mut tick = 0;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        let quit = match rx.recv(&mut [0; 8]) {
+            Ok(_) => true,
+            Err(e) => !matches!(
+                e.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
+            ),
+        };
+        tick += 1;
+        let check = if tick % 5 == 0 {
+            desktop.ensure_bottom()
+        } else {
+            Ok(())
+        };
+        if quit || desktop.exit_requested() || check.is_err() {
+            drop(desktop);
+            let _ = child.kill();
+            child.wait()?;
+            check?;
+            return Ok(());
+        }
+    };
     if !status.success() {
         return Err("mpv gagal memutar video. Periksa format dan driver grafis.".into());
     }

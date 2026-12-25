@@ -1,5 +1,5 @@
 Package: mintlive
-Version: 1.0.0
+Version: 1.1.0
 Architecture: amd64
 Maintainer: MintLive <mintlive@example.invalid>
 Depends: libc6 (>= 2.39), libgcc-s1, libx11-6, libxext6, mpv, zenity
