@@ -20,7 +20,26 @@ stack=$(xprop -root _NET_CLIENT_LIST_STACKING)
 id=$(echo "$stack" | awk -F '# |, ' '{print $2}')
 xprop -id "$id" _NET_WM_WINDOW_TYPE | grep _NET_WM_WINDOW_TYPE_DESKTOP
 xwininfo -id "$id" -tree | grep mpv
+check_pause() {
+    python3 - "$1" <<'CHECK'
+import json, os, socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.settimeout(2)
+s.connect(os.environ["XDG_RUNTIME_DIR"] + "/mintlive.sock")
+s.sendall(b'{"command":["get_property","pause"]}\n')
+assert json.loads(s.makefile().readline())["data"] == (sys.argv[1] == "yes")
+CHECK
+}
+xprop -name xmessage -f _NET_WM_STATE 32a -set _NET_WM_STATE _NET_WM_STATE_FULLSCREEN
+sleep 1.5
+check_pause yes
 "$app" --pause
+xprop -name xmessage -remove _NET_WM_STATE
+sleep 1.5
+check_pause yes
+"$app" --pause
+sleep .4
+check_pause no
 "$app" --stop
 wait "$pid"
 test ! -e "$XDG_RUNTIME_DIR/mintlive.stop"

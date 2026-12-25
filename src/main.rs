@@ -23,21 +23,32 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let send =
         |cmd: &str| -> io::Result<()> { UnixStream::connect(&socket)?.write_all(cmd.as_bytes()) };
     let control = dir.join("mintlive.stop");
-    let stop = || -> io::Result<()> {
+    let signal = |msg: &[u8]| -> io::Result<()> {
         let tx = UnixDatagram::unbound()?;
         tx.set_nonblocking(true)?;
-        tx.send_to(b"stop", &control)?;
+        tx.send_to(msg, &control)?;
         Ok(())
     };
     match arg.as_deref().and_then(|a| a.to_str()) {
+        Some("--stats") => {
+            let status = Command::new("/usr/bin/python3")
+                .args(["-c", include_str!("stats.py")])
+                .status()?;
+            if !status.success() {
+                return Err(
+                    "Jalankan wallpaper terlebih dahulu dan biarkan desktop terlihat.".into(),
+                );
+            }
+            return Ok(());
+        }
         Some("--stop") => {
-            if stop().is_err() {
+            if signal(b"stop").is_err() {
                 let _ = send("quit\n");
             }
             return Ok(());
         }
         Some("--pause") => {
-            send("cycle pause\n")?;
+            signal(b"pause")?;
             return Ok(());
         }
         _ => {}
@@ -65,13 +76,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .output()?;
             match String::from_utf8_lossy(&menu.stdout).trim() {
                 "Hentikan" => {
-                    if stop().is_err() {
+                    if signal(b"stop").is_err() {
                         let _ = send("quit\n");
                     }
                     return Ok(());
                 }
                 "Jeda / Lanjutkan" => {
-                    send("cycle pause\n")?;
+                    signal(b"pause")?;
                     return Ok(());
                 }
                 "Ganti video" => {}
@@ -101,7 +112,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if retries >= 40 {
             return Err("MintLive masih aktif.".into());
         }
-        if stop().is_err() {
+        if signal(b"stop").is_err() {
             let _ = send("quit\n");
         }
         sleep(Duration::from_millis(75));
@@ -127,12 +138,24 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "--no-border",
             "--no-input-cursor",
             "--no-input-vo-keyboard",
-            "--vo=gpu,x11",
+            if std::path::Path::new("/dev/dri").exists() {
+                "--vo=gpu,x11"
+            } else {
+                "--vo=x11"
+            },
             "--gpu-context=x11egl",
             "--no-audio",
             "--no-sub",
             "--loop-file=inf",
-            "--hwdec=auto-safe",
+            "--hwdec=vaapi,vaapi-copy",
+            "--scale=bilinear",
+            "--dscale=bilinear",
+            "--cscale=bilinear",
+            "--no-interpolation",
+            "--no-deband",
+            "--vd-lavc-threads=2",
+            "--demuxer-max-bytes=8MiB",
+            "--demuxer-max-back-bytes=1MiB",
             "--panscan=1",
             "--no-osc",
             "--osd-level=0",
@@ -149,11 +172,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .arg(path)
         .spawn()?;
     let mut tick = 0;
+    let (mut manual, mut covered, mut paused) = (false, false, false);
+    let mut msg = [0; 8];
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        let quit = match rx.recv(&mut [0; 8]) {
+        let quit = match rx.recv(&mut msg) {
+            Ok(n) if &msg[..n] == b"pause" => {
+                manual = !manual;
+                false
+            }
             Ok(_) => true,
             Err(e) => !matches!(
                 e.kind(),
@@ -161,6 +190,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             ),
         };
         tick += 1;
+        if tick % 5 == 0 {
+            covered = desktop.covered();
+        }
+        let target = manual || covered;
+        if target != paused
+            && send(if target {
+                "set pause yes\n"
+            } else {
+                "set pause no\n"
+            })
+            .is_ok()
+        {
+            paused = target;
+        }
         let check = if tick % 5 == 0 {
             desktop.ensure_bottom()
         } else {

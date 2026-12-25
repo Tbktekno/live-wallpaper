@@ -9,7 +9,20 @@ use std::{
 type D = *mut c_void;
 type W = u64;
 static FAILED: AtomicBool = AtomicBool::new(false);
-unsafe extern "C" fn on_error(_: D, _: D) -> i32 {
+#[repr(C)]
+struct ErrorEvent {
+    kind: i32,
+    display: D,
+    resource: W,
+    serial: W,
+    code: u8,
+    request: u8,
+}
+unsafe extern "C" fn on_error(_: D, event: D) -> i32 {
+    let err = &*event.cast::<ErrorEvent>();
+    if err.code == 3 && err.request == 20 {
+        return 0;
+    } // BadWindow on GetProperty
     FAILED.store(true, Ordering::Relaxed);
     0
 }
@@ -71,6 +84,7 @@ pub struct Desktop {
     root: W,
     pub id: W,
     stack: W,
+    states: [W; 5],
 }
 impl Drop for Desktop {
     fn drop(&mut self) {
@@ -97,6 +111,14 @@ impl Desktop {
                 root,
                 id,
                 stack: atom("_NET_CLIENT_LIST_STACKING"),
+                states: [
+                    "_NET_ACTIVE_WINDOW",
+                    "_NET_WM_STATE",
+                    "_NET_WM_STATE_FULLSCREEN",
+                    "_NET_WM_STATE_MAXIMIZED_HORZ",
+                    "_NET_WM_STATE_MAXIMIZED_VERT",
+                ]
+                .map(atom),
             };
             let prop = |name: &str, t: W, data: &[W]| {
                 XChangeProperty(d, id, atom(name), t, 32, 0, data.as_ptr(), data.len() as _);
@@ -186,6 +208,48 @@ impl Desktop {
             }
             Err("Pengelola jendela tidak menempatkan wallpaper di bawah desktop. MintLive dihentikan demi keamanan.")
         }
+    }
+    // A focused window can disappear between the two X11 requests.
+    fn property(&self, window: W, name: W, kind: W) -> Vec<W> {
+        unsafe {
+            let (mut actual, mut fmt, mut count, mut left, mut data) =
+                (0, 0, 0, 0, ptr::null_mut());
+            let status = XGetWindowProperty(
+                self.d,
+                window,
+                name,
+                0,
+                64,
+                0,
+                kind,
+                &mut actual,
+                &mut fmt,
+                &mut count,
+                &mut left,
+                &mut data,
+            );
+            if data.is_null() {
+                return vec![];
+            }
+            let values = if status == 0 && actual == kind && fmt == 32 {
+                std::slice::from_raw_parts(data, count as usize).to_vec()
+            } else {
+                vec![]
+            };
+            XFree(data.cast());
+            values
+        }
+    }
+    pub fn covered(&self) -> bool {
+        let [active, state, full, h, v] = self.states;
+        let Some(&id) = self.property(self.root, active, 33).first() else {
+            return false;
+        };
+        if id == 0 || id == self.id {
+            return false;
+        }
+        let flags = self.property(id, state, 4);
+        flags.contains(&full) || (flags.contains(&h) && flags.contains(&v))
     }
     pub fn exit_requested(&self) -> bool {
         unsafe {
