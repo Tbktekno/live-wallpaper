@@ -13,7 +13,10 @@ trap 'kill "$wm" 2>/dev/null || true' EXIT
 sleep 1
 xmessage -geometry 200x150+10+10 hello &
 sleep .4
-"$app" "$video" &
+export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config"
+mkdir -p "$XDG_CONFIG_HOME/mintlive"
+printf "%s" "$video" > "$XDG_CONFIG_HOME/mintlive/default-video"
+"$app" &
 pid=$!
 sleep 2
 stack=$(xprop -root _NET_CLIENT_LIST_STACKING)

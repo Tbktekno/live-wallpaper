@@ -1,12 +1,28 @@
 # MintLive
 
-[Unduh installer MintLive 1.2.0](https://github.com/Tbktekno/live-wallpaper/raw/refs/heads/main/mintlive_1.2.0_amd64.deb)
+[Unduh installer MintLive 1.3.0](https://github.com/Tbktekno/live-wallpaper/raw/refs/heads/main/mintlive_1.3.0_amd64.deb)
 
 Paket amd64 untuk Linux Mint Cinnamon X11 dengan glibc 2.39+. Jalankan dari folder unduhan.
 
-    sudo apt install ./mintlive_1.2.0_amd64.deb
+    sudo apt install ./mintlive_1.3.0_amd64.deb
 
-Buka MintLive dari menu dan pilih video lokal. Buka kembali untuk menghentikan, menjeda, atau mengganti video.
+## Video default
+
+1. Buka **Pengaturan MintLive** dari menu aplikasi atau jalankan `mintlive --settings`.
+2. Klik **Pilih video…** dan pilih video lokal.
+3. Biarkan **Putar otomatis saat MintLive dibuka** dicentang. Pilih **Simpan & putar** untuk langsung menampilkan wallpaper atau **Simpan** untuk pembukaan berikutnya.
+
+Saat MintLive belum aktif, membukanya langsung memutar video default.
+Jika belum ada pilihan atau file dipindahkan, MintLive membuka pengaturan.
+Saat wallpaper aktif, membuka MintLive kembali menampilkan kontrol.
+
+Lepas centang untuk **Putar sekali** tanpa mengubah default. **Hapus default**
+menghapus pilihan tanpa menghapus video atau menghentikan pemutaran.
+MintLive menyimpan lokasi file di `~/.config/mintlive/default-video` atau
+di bawah `$XDG_CONFIG_HOME`. Aplikasi tidak otomatis dijalankan saat login.
+Panel GTK ditutup sebelum pemutaran baru dimulai.
+
+## Kontrol
 Pemutar berjalan selama sesi ini. Dari terminal, gunakan perintah berikut.
 
     mintlive "$HOME/Videos/wallpaper.mp4"
@@ -50,19 +66,19 @@ kompositor dan GPU. Memori bersama dapat terhitung dua kali.
 
 ## Kompilasi lokal
 
-    sudo apt install cargo mpv zenity libx11-6 libxext6 python3 libxdamage1
+    sudo apt install cargo mpv zenity libx11-6 libxext6 python3 python3-gi gir1.2-gtk-3.0 libxdamage1
     cargo build --release
     ./target/release/mintlive
 
 Gunakan Rust 1.85 atau lebih baru pada Linux x86_64. Tanpa crate tambahan.
 
-## Pemulihan dan keamanan di versi 1.2.0
+## Pemulihan dan keamanan di versi 1.3.0
 
 Jika versi lama masih berjalan, tekan Ctrl+Alt+T dan jalankan `mintlive --stop`.
 Jika terminal tertutup video, gunakan Alt+F2 dan ketik perintah yang sama.
 Setelah itu pasang pembaruan dan jalankan MintLive lagi.
 
-Tekan **Ctrl+Alt+Shift+Q** untuk menghentikan versi 1.2.0 tanpa membuka terminal.
+Tekan **Ctrl+Alt+Shift+Q** untuk menghentikan versi 1.3.0 tanpa membuka terminal.
 Pintasan aktif selama wallpaper berjalan. MintLive menolak pemutaran jika
 pintasan tidak tersedia atau pengelola jendela gagal menempatkan jendela uji
 1×1 di posisi terbawah. MintLive memeriksa kembali posisi selama pemutaran.

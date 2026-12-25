@@ -11,7 +11,7 @@ mod desktop;
 extern "C" {
     fn flock(fd: i32, op: i32) -> i32;
 }
-use std::os::unix::net::UnixDatagram;
+use std::os::unix::{ffi::OsStrExt, net::UnixDatagram};
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arg = env::args_os().nth(1);
     if env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland") {
@@ -53,54 +53,55 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => {}
     }
-    let path = if let Some(a) = arg {
+    let settings = arg.as_deref() == Some(std::ffi::OsStr::new("--settings"));
+    let path = if let Some(a) = arg.filter(|_| !settings) {
         PathBuf::from(a)
     } else {
+        let config = env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+            .ok_or("Folder konfigurasi tidak tersedia")?
+            .join("mintlive/default-video");
         let active = {
             let probe = fs::File::create(dir.join("mintlive.lock"))?;
             unsafe { flock(probe.as_raw_fd(), 6) != 0 }
         };
-        if active {
-            let menu = Command::new("zenity")
-                .args([
-                    "--list",
-                    "--title=MintLive",
-                    "--text=Kontrol wallpaper • Ctrl+Alt+Shift+Q untuk berhenti",
-                    "--column=Tindakan",
-                    "Hentikan",
-                    "Jeda / Lanjutkan",
-                    "Ganti video",
-                    "--width=430",
-                    "--height=300",
-                ])
+        let saved = fs::read(&config)
+            .ok()
+            .map(|data| PathBuf::from(std::ffi::OsStr::from_bytes(&data)))
+            .filter(|p| p.is_absolute() && p.is_file() && fs::File::open(p).is_ok());
+        if let Some(video) = saved.filter(|_| !active && !settings) {
+            video
+        } else {
+            let gui = Command::new("/usr/bin/python3")
+                .args(["-c", include_str!("settings.py")])
+                .arg(config)
+                .arg(if active { "active" } else { "idle" })
+                .stderr(std::process::Stdio::inherit())
                 .output()?;
-            match String::from_utf8_lossy(&menu.stdout).trim() {
-                "Hentikan" => {
+            if !gui.status.success() {
+                return Err(
+                    "Pengaturan gagal dibuka. Periksa instalasi GTK 3 dan python3-gi.".into(),
+                );
+            }
+            match gui.stdout.as_slice() {
+                b"stop" => {
                     if signal(b"stop").is_err() {
                         let _ = send("quit\n");
                     }
                     return Ok(());
                 }
-                "Jeda / Lanjutkan" => {
+                b"pause" => {
                     signal(b"pause")?;
                     return Ok(());
                 }
-                "Ganti video" => {}
-                _ => return Ok(()),
+                b"" => return Ok(()),
+                data => PathBuf::from(std::ffi::OsStr::from_bytes(
+                    data.strip_prefix(b"play:").ok_or("Pilihan tidak valid")?,
+                )),
             }
         }
-        let output = Command::new("zenity")
-            .args([
-                "--file-selection",
-                "--title=Pilih video wallpaper • MintLive",
-                "--file-filter=Video | *.mp4 *.webm *.mkv *.mov *.avi *.gif",
-                "--file-filter=Semua | *",
-            ])
-            .output()?;
-        if !output.status.success() {
-            return Ok(());
-        }
-        PathBuf::from(String::from_utf8(output.stdout)?.trim_end_matches('\n'))
     };
     let path = path.canonicalize()?;
     if !path.is_file() {
@@ -225,7 +226,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 fn main() {
     if let Err(e) = run() {
         eprintln!("MintLive — {e}");
-        if env::args_os().len() == 1 {
+        if env::args_os().len() == 1
+            || env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--settings"))
+        {
             let _ = Command::new("zenity")
                 .args([
                     "--error",

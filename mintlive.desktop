@@ -6,7 +6,7 @@ Icon=preferences-desktop-wallpaper
 Exec=mintlive
 Categories=AudioVideo;Video;
 Terminal=false
-Actions=Pause;Stop;
+Actions=Settings;Pause;Stop;
 
 [Desktop Action Pause]
 Name=Jeda atau lanjutkan
@@ -15,3 +15,7 @@ Exec=mintlive --pause
 [Desktop Action Stop]
 Name=Hentikan wallpaper
 Exec=mintlive --stop
+
+[Desktop Action Settings]
+Name=Pengaturan MintLive
+Exec=mintlive --settings

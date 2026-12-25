@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Pengaturan MintLive
+Comment=Atur video default dan kontrol wallpaper
+Icon=preferences-desktop-wallpaper
+Exec=mintlive --settings
+Categories=Settings;DesktopSettings;
+Terminal=false
